@@ -10,6 +10,8 @@
   "include": [
     "src/config.ts",
     "src/index.ts",
+    "src/clinic/**/*.ts",
+    "src/scheduling/**/*.ts",
     "src/twilio/**/*.ts",
     "src/openai/**/*.ts",
     "src/conversation/**/*.ts",

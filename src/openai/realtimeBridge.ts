@@ -2,6 +2,7 @@ import WebSocket, { WebSocketServer, type RawData } from "ws";
 import { config, requireEnv } from "../config.js";
 import { createRealtimeSessionUpdate } from "../conversation/sessionConfig.js";
 import { appendAppointmentLog } from "../logging/appointmentLog.js";
+import { createSchedulingProvider, type SchedulingProvider } from "../scheduling/provider.js";
 import type { TwilioMediaStreamEvent, TwilioOutboundEvent } from "../twilio/mediaStreamTypes.js";
 import type {
   RealtimeClientEvent,
@@ -10,6 +11,18 @@ import type {
 } from "./realtimeTypes.js";
 
 const OPEN = WebSocket.OPEN;
+
+let schedulingProviderPromise: Promise<SchedulingProvider> | null = null;
+
+function getSchedulingProvider(): Promise<SchedulingProvider> {
+  if (!schedulingProviderPromise) {
+    schedulingProviderPromise = createSchedulingProvider(config.clinic).catch((error) => {
+      schedulingProviderPromise = null;
+      throw error;
+    });
+  }
+  return schedulingProviderPromise;
+}
 
 interface BridgeState {
   streamSid: string | null;
@@ -187,39 +200,82 @@ async function handleOpenAIMessage(state: BridgeState, twilioWs: WebSocket, raw:
 }
 
 async function handleFunctionCall(state: BridgeState, item: RealtimeFunctionCallItem): Promise<void> {
-  if (item.name !== "log_appointment_intake") {
-    return;
-  }
+  let output: unknown;
 
-  let intake: unknown;
   try {
-    intake = JSON.parse(item.arguments || "{}");
+    switch (item.name) {
+      case "check_availability":
+        output = await handleCheckAvailability(item);
+        break;
+      case "book_appointment":
+        output = await handleBookAppointment(state, item);
+        break;
+      default:
+        console.warn(`[bridge] Unknown function call: ${item.name}`);
+        return;
+    }
   } catch (error) {
-    intake = { parseError: (error as Error).message, rawArguments: item.arguments || "" };
+    console.error(`[bridge] Function call "${item.name}" failed:`, error);
+    output = { error: (error as Error).message };
   }
-
-  const record = await appendAppointmentLog({
-    callSid: state.callSid,
-    streamSid: state.streamSid,
-    intake,
-  });
 
   sendOpenAIOrQueue(state, {
     type: "conversation.item.create",
     item: {
       type: "function_call_output",
       call_id: item.call_id,
-      output: JSON.stringify({
-        logged: true,
-        id: record.id,
-        message: "Appointment intake request logged for clinic staff review.",
-      }),
+      output: JSON.stringify(output),
     },
   });
 
   sendOpenAIOrQueue(state, {
     type: "response.create",
   });
+}
+
+function parseFunctionArguments(raw: string | undefined): Record<string, unknown> {
+  try {
+    return JSON.parse(raw || "{}");
+  } catch (error) {
+    throw new Error(`Invalid function call arguments: ${(error as Error).message}`);
+  }
+}
+
+async function handleCheckAvailability(item: RealtimeFunctionCallItem): Promise<{ slots: unknown }> {
+  const args = parseFunctionArguments(item.arguments);
+  const start = args.start;
+  const end = args.end;
+
+  if (typeof start !== "string" || typeof end !== "string") {
+    throw new Error("check_availability requires both start and end");
+  }
+
+  const provider = await getSchedulingProvider();
+  const slots = await provider.getAvailability({ start, end });
+  return { slots };
+}
+
+async function handleBookAppointment(state: BridgeState, item: RealtimeFunctionCallItem): Promise<{ booked: true; booking: unknown }> {
+  const args = parseFunctionArguments(item.arguments);
+  const start = args.start;
+  const patientName = args.patientName;
+  const reason = typeof args.reason === "string" ? args.reason : undefined;
+  const phone = typeof args.phone === "string" ? args.phone : undefined;
+
+  if (typeof start !== "string" || typeof patientName !== "string") {
+    throw new Error("book_appointment requires both start and patientName");
+  }
+
+  const provider = await getSchedulingProvider();
+  const booking = await provider.createBooking({ start, patientName, reason, phone });
+
+  await appendAppointmentLog({
+    callSid: state.callSid,
+    streamSid: state.streamSid,
+    intake: { booking, reason, phone },
+  });
+
+  return { booked: true, booking };
 }
 
 function sendOpenAIOrQueue(state: BridgeState, event: RealtimeClientEvent): void {
