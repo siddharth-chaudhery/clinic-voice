@@ -20,7 +20,7 @@ export const config = {
   },
 };
 
-export function requireEnv(values) {
+export function requireEnv(values: Record<string, string | undefined>): void {
   const missing = Object.entries(values)
     .filter(([, value]) => !value)
     .map(([name]) => name);

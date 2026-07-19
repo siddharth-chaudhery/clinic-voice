@@ -1,6 +1,6 @@
 import { config, requireEnv } from "../config.js";
 
-function escapeXml(value) {
+function escapeXml(value: string): string {
   return String(value)
     .replace(/&/g, "&amp;")
     .replace(/"/g, "&quot;")
@@ -8,7 +8,11 @@ function escapeXml(value) {
     .replace(/>/g, "&gt;");
 }
 
-export function createVoiceResponse({ caller = "browser-client" } = {}) {
+export interface CreateVoiceResponseOptions {
+  caller?: string;
+}
+
+export function createVoiceResponse({ caller = "browser-client" }: CreateVoiceResponseOptions = {}): string {
   requireEnv({
     PUBLIC_BASE_URL: config.publicBaseUrl,
   });

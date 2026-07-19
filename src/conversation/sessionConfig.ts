@@ -1,6 +1,7 @@
 import { config } from "../config.js";
+import type { RealtimeSessionUpdateEvent } from "../openai/realtimeTypes.js";
 
-export function createRealtimeSessionUpdate() {
+export function createRealtimeSessionUpdate(): RealtimeSessionUpdateEvent {
   return {
     type: "session.update",
     session: {

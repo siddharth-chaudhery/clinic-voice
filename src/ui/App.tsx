@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Device } from "@twilio/voice-sdk";
+import { Device, type Call } from "@twilio/voice-sdk";
 
 const callStates = {
   disconnected: "Disconnected",
@@ -10,14 +10,16 @@ const callStates = {
   active: "In call",
   ended: "Call ended",
   error: "Error",
-};
+} as const;
+
+type CallState = keyof typeof callStates;
 
 export function App() {
-  const [callState, setCallState] = useState("disconnected");
+  const [callState, setCallState] = useState<CallState>("disconnected");
   const [identity, setIdentity] = useState("");
-  const [events, setEvents] = useState([]);
-  const deviceRef = useRef(null);
-  const activeCallRef = useRef(null);
+  const [events, setEvents] = useState<string[]>([]);
+  const deviceRef = useRef<Device | null>(null);
+  const activeCallRef = useRef<Call | null>(null);
 
   const canConnect = callState === "disconnected" || callState === "ended" || callState === "error";
   const canCall = callState === "ready";
@@ -47,14 +49,14 @@ export function App() {
       setIdentity(data.identity);
 
       device.on("registered", () => updateStatus("ready"));
-      device.on("error", (error) => {
+      device.on("error", (error: Error) => {
         addEvent(`Device error: ${error.message}`);
         updateStatus("error");
       });
 
       await device.register();
     } catch (error) {
-      addEvent(error.message);
+      addEvent((error as Error).message);
       updateStatus("error");
     }
   }
@@ -75,12 +77,12 @@ export function App() {
         activeCallRef.current = null;
         updateStatus("ended");
       });
-      call.on("error", (error) => {
+      call.on("error", (error: Error) => {
         addEvent(`Call error: ${error.message}`);
         updateStatus("error");
       });
     } catch (error) {
-      addEvent(error.message);
+      addEvent((error as Error).message);
       updateStatus("error");
     }
   }
@@ -89,12 +91,12 @@ export function App() {
     activeCallRef.current?.disconnect();
   }
 
-  function updateStatus(nextState) {
+  function updateStatus(nextState: CallState) {
     setCallState(nextState);
     addEvent(callStates[nextState] || nextState);
   }
 
-  function addEvent(message) {
+  function addEvent(message: string) {
     const timestamp = new Date().toLocaleTimeString();
     setEvents((currentEvents) => [`[${timestamp}] ${message}`, ...currentEvents].slice(0, 40));
   }

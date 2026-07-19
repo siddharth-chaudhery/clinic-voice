@@ -25,8 +25,8 @@ app.get("/twilio/token", (_req, res) => {
     console.log("[twilio:http] token requested");
     res.json(createTwilioVoiceToken());
   } catch (error) {
-    console.error("[twilio:http] token failed:", error.message);
-    res.status(500).json({ error: error.message });
+    console.error("[twilio:http] token failed:", (error as Error).message);
+    res.status(500).json({ error: (error as Error).message });
   }
 });
 
@@ -41,8 +41,8 @@ app.all("/twilio/voice", (req, res) => {
     });
     res.type("text/xml").send(createVoiceResponse({ caller }));
   } catch (error) {
-    console.error("[twilio:http] voice webhook failed:", error.message);
-    res.status(500).type("text/plain").send(error.message);
+    console.error("[twilio:http] voice webhook failed:", (error as Error).message);
+    res.status(500).type("text/plain").send((error as Error).message);
   }
 });
 

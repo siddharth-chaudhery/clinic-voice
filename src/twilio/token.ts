@@ -4,7 +4,12 @@ import { config, requireEnv } from "../config.js";
 const { AccessToken } = twilio.jwt;
 const { VoiceGrant } = AccessToken;
 
-export function createTwilioVoiceToken(identity = config.twilio.clientIdentity) {
+export interface TwilioVoiceToken {
+  identity: string;
+  token: string;
+}
+
+export function createTwilioVoiceToken(identity: string = config.twilio.clientIdentity): TwilioVoiceToken {
   requireEnv({
     TWILIO_ACCOUNT_SID: config.twilio.accountSid,
     TWILIO_API_KEY_SID: config.twilio.apiKeySid,
