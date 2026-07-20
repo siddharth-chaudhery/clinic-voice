@@ -4,7 +4,7 @@ import { config, requireEnv } from "../config.js";
 import type { ClinicProfile } from "../clinic/profile.js";
 import type { SchedulingProvider } from "./provider.js";
 import type { Booking, BookingRequest, TimeRange, TimeSlot } from "./types.js";
-import { isWithinWorkingHours } from "./workingHours.js";
+import { isWithinWorkingHours, OutsideWorkingHoursError } from "./workingHours.js";
 
 export function createGoogleCalendarProvider(clinicProfile: ClinicProfile): SchedulingProvider {
   requireEnv({
@@ -100,7 +100,7 @@ async function createBooking(
   }
 
   if (!isWithinWorkingHours(start, end, clinicProfile)) {
-    throw new Error(`Booking start/end falls outside clinic working hours: ${details.start} - ${details.end ?? "(derived)"}`);
+    throw new OutsideWorkingHoursError(clinicProfile.workingHours);
   }
 
   const response = await calendar.events.insert({

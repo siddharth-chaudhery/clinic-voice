@@ -5,6 +5,8 @@ import { appendAppointmentLog } from "../logging/appointmentLog.js";
 import { appendCallTranscriptLog, type TranscriptTurn } from "../logging/callTranscriptLog.js";
 import { detectSpokenLanguage, hasDevanagariScript } from "../conversation/detectLanguage.js";
 import { createSchedulingProvider, type SchedulingProvider } from "../scheduling/provider.js";
+import { OutsideWorkingHoursError } from "../scheduling/workingHours.js";
+import type { ClinicProfile } from "../clinic/profile.js";
 import type { TwilioMediaStreamEvent, TwilioOutboundEvent } from "../twilio/mediaStreamTypes.js";
 import type {
   RealtimeClientEvent,
@@ -97,6 +99,10 @@ function connectOpenAI(state: BridgeState, twilioWs: WebSocket): void {
   openaiWs.on("open", () => {
     state.openaiReady = true;
     openaiWs.send(JSON.stringify(createRealtimeSessionUpdate()));
+    // Trigger the model to speak first so the mandatory AI-disclosure greeting
+    // (see sessionConfig.ts) happens before the caller says anything, not
+    // only after their first turn triggers a response via turn detection.
+    openaiWs.send(JSON.stringify({ type: "response.create" }));
     flushPendingAudio(state);
   });
 
@@ -263,7 +269,11 @@ async function handleFunctionCall(state: BridgeState, item: RealtimeFunctionCall
     }
   } catch (error) {
     console.error(`[bridge] Function call "${item.name}" failed:`, error);
-    output = { error: (error as Error).message };
+    if (error instanceof OutsideWorkingHoursError) {
+      output = { error: "outside_working_hours", message: error.message, workingHours: error.workingHours };
+    } else {
+      output = { error: (error as Error).message };
+    }
   }
 
   sendOpenAIOrQueue(state, {
@@ -288,7 +298,9 @@ function parseFunctionArguments(raw: string | undefined): Record<string, unknown
   }
 }
 
-async function handleCheckAvailability(item: RealtimeFunctionCallItem): Promise<{ slots: unknown }> {
+async function handleCheckAvailability(
+  item: RealtimeFunctionCallItem,
+): Promise<{ slots: unknown; workingHours: ClinicProfile["workingHours"] }> {
   const args = parseFunctionArguments(item.arguments);
   const start = args.start;
   const end = args.end;
@@ -299,7 +311,11 @@ async function handleCheckAvailability(item: RealtimeFunctionCallItem): Promise<
 
   const provider = await getSchedulingProvider();
   const slots = await provider.getAvailability({ start, end });
-  return { slots };
+  // Always include working hours, even when slots is non-empty — an empty
+  // result on its own doesn't tell the model whether the range was outside
+  // operating hours or just fully booked, and it needs that to explain the
+  // result to the caller instead of blindly retrying other times.
+  return { slots, workingHours: config.clinic.workingHours };
 }
 
 async function handleBookAppointment(state: BridgeState, item: RealtimeFunctionCallItem): Promise<{ booked: true; booking: unknown }> {
