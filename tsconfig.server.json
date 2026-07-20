@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "dist-server",
+    "rootDir": "src",
+    "noEmit": false
+  },
+  "include": [
+    "src/config.ts",
+    "src/index.ts",
+    "src/clinic/**/*.ts",
+    "src/scheduling/**/*.ts",
+    "src/twilio/**/*.ts",
+    "src/openai/**/*.ts",
+    "src/conversation/**/*.ts",
+    "src/logging/**/*.ts"
+  ]
+}
