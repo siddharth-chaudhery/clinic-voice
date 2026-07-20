@@ -4,6 +4,7 @@ import { config, requireEnv } from "../config.js";
 import type { ClinicProfile } from "../clinic/profile.js";
 import type { SchedulingProvider } from "./provider.js";
 import type { Booking, BookingRequest, TimeRange, TimeSlot } from "./types.js";
+import { isWithinWorkingHours, OutsideWorkingHoursError } from "./workingHours.js";
 
 export function createGoogleCalendarProvider(clinicProfile: ClinicProfile): SchedulingProvider {
   requireEnv({
@@ -32,19 +33,6 @@ export function createGoogleCalendarProvider(clinicProfile: ClinicProfile): Sche
       await calendar.events.delete({ calendarId, eventId: id });
     },
   };
-}
-
-function isWithinWorkingHours(start: DateTime, end: DateTime, clinicProfile: ClinicProfile): boolean {
-  if (!start.hasSame(end, "day")) {
-    return false;
-  }
-
-  const startMinutes = clinicProfile.workingHours.startHour * 60;
-  const endMinutes = clinicProfile.workingHours.endHour * 60;
-  const slotStartMinutes = start.hour * 60 + start.minute;
-  const slotEndMinutes = end.hour * 60 + end.minute;
-
-  return slotStartMinutes >= startMinutes && slotEndMinutes <= endMinutes;
 }
 
 async function getAvailability(
@@ -109,6 +97,10 @@ async function createBooking(
   const end = details.end ? DateTime.fromISO(details.end, { zone }) : start.plus({ minutes: clinicProfile.slotMinutes });
   if (!end.isValid || end <= start) {
     throw new Error(`Invalid booking end time: ${details.end ?? "(derived)"}`);
+  }
+
+  if (!isWithinWorkingHours(start, end, clinicProfile)) {
+    throw new OutsideWorkingHoursError(clinicProfile.workingHours);
   }
 
   const response = await calendar.events.insert({

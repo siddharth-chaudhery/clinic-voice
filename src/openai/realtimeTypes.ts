@@ -11,6 +11,10 @@ export interface RealtimeSessionUpdateEvent {
       input: {
         format: { type: "audio/pcmu" };
         turn_detection: { type: "semantic_vad" };
+        transcription?: {
+          model: string;
+          language?: string;
+        };
       };
       output: {
         format: { type: "audio/pcmu" };
@@ -71,8 +75,20 @@ export interface RealtimeOutputItemDoneEvent {
   item: RealtimeFunctionCallItem | { type: string; [key: string]: unknown };
 }
 
+export interface RealtimeInputTranscriptionCompletedEvent {
+  type: "conversation.item.input_audio_transcription.completed";
+  transcript: string;
+}
+
+export interface RealtimeOutputAudioTranscriptDoneEvent {
+  type: "response.output_audio_transcript.done" | "response.audio_transcript.done";
+  transcript: string;
+}
+
 export type RealtimeServerEvent =
   | RealtimeErrorEvent
   | RealtimeSpeechStartedEvent
   | RealtimeAudioDeltaEvent
-  | RealtimeOutputItemDoneEvent;
+  | RealtimeOutputItemDoneEvent
+  | RealtimeInputTranscriptionCompletedEvent
+  | RealtimeOutputAudioTranscriptDoneEvent;

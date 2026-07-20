@@ -5,6 +5,12 @@ import type { SchedulingProvider } from "./provider.js";
 // keeps the SchedulingProvider interface satisfied so German (DE) clinic
 // profiles wire up correctly end-to-end once real Tomedo API access exists —
 // implement the three methods below without touching any other module.
+//
+// When implementing getAvailability/createBooking against the real Tomedo
+// API, filter/validate slot start+end against clinicProfile.workingHours
+// using isWithinWorkingHours from "./workingHours.js" — the same check the
+// Google Calendar provider enforces — so DE and IN clinics honor hours
+// identically.
 export function createTomedoProvider(_clinicProfile: ClinicProfile): SchedulingProvider {
   return {
     async getAvailability() {
