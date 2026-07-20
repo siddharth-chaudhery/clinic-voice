@@ -52,8 +52,19 @@ const BOOK_APPOINTMENT_TOOL = {
   },
 };
 
+const LANGUAGE_NAMES: Record<string, string> = {
+  hi: "Hindi",
+  en: "English",
+  de: "German",
+};
+
+function describeLanguages(codes: string[]): string {
+  return codes.map((code) => LANGUAGE_NAMES[code] || code).join(" and ");
+}
+
 export function createRealtimeSessionUpdate(): RealtimeSessionUpdateEvent {
   const now = DateTime.now().setZone(config.clinic.timezone);
+  const primaryLanguage = config.clinic.languages[0] ?? "en";
 
   return {
     type: "session.update",
@@ -69,6 +80,7 @@ export function createRealtimeSessionUpdate(): RealtimeSessionUpdateEvent {
         "After book_appointment succeeds, read the confirmed date and time back to the caller clearly.",
         "If book_appointment or check_availability fails, apologize, do not claim the appointment is booked, and offer to have clinic staff follow up instead.",
         "Keep replies concise and easy to understand over a phone call. Ask simple follow-up questions when useful.",
+        `This clinic supports callers in ${describeLanguages(config.clinic.languages)}. Always respond in the language the caller is currently speaking, and switch immediately if they switch languages mid-call. Never ask the caller which language they prefer — infer it from their speech. If a caller speaks a language none of these, apologize in ${describeLanguages([primaryLanguage])} and offer to have clinic staff follow up.`,
       ].join(" "),
       audio: {
         input: {
@@ -77,6 +89,14 @@ export function createRealtimeSessionUpdate(): RealtimeSessionUpdateEvent {
           },
           turn_detection: {
             type: "semantic_vad",
+          },
+          // Hints Whisper's speech-to-text for the clinic's primary language —
+          // separate from the "switch languages" instruction above, which only
+          // controls what language the model replies in, not how accurately
+          // caller audio gets transcribed in the first place.
+          transcription: {
+            model: "whisper-1",
+            language: primaryLanguage,
           },
         },
         output: {

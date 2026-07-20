@@ -2,6 +2,8 @@ import WebSocket, { WebSocketServer, type RawData } from "ws";
 import { config, requireEnv } from "../config.js";
 import { createRealtimeSessionUpdate } from "../conversation/sessionConfig.js";
 import { appendAppointmentLog } from "../logging/appointmentLog.js";
+import { appendCallTranscriptLog, type TranscriptTurn } from "../logging/callTranscriptLog.js";
+import { detectSpokenLanguage, hasDevanagariScript } from "../conversation/detectLanguage.js";
 import { createSchedulingProvider, type SchedulingProvider } from "../scheduling/provider.js";
 import type { TwilioMediaStreamEvent, TwilioOutboundEvent } from "../twilio/mediaStreamTypes.js";
 import type {
@@ -31,6 +33,8 @@ interface BridgeState {
   openaiReady: boolean;
   mediaFramesReceived: number;
   pendingAudio: RealtimeClientEvent[];
+  transcript: TranscriptTurn[];
+  lastCallerLanguage: string | null;
 }
 
 export function attachMediaStreamServer(wss: WebSocketServer): void {
@@ -42,6 +46,8 @@ export function attachMediaStreamServer(wss: WebSocketServer): void {
       openaiReady: false,
       mediaFramesReceived: 0,
       pendingAudio: [],
+      transcript: [],
+      lastCallerLanguage: null,
     };
 
     console.log("[twilio:ws] connected to /media-stream");
@@ -65,6 +71,7 @@ export function attachMediaStreamServer(wss: WebSocketServer): void {
         mediaFramesReceived: state.mediaFramesReceived,
       });
       closeSocket(state.openaiWs);
+      flushCallTranscriptLog(state);
     });
 
     twilioWs.on("error", (error: Error) => {
@@ -196,7 +203,47 @@ async function handleOpenAIMessage(state: BridgeState, twilioWs: WebSocket, raw:
 
   if (message.type === "response.output_item.done" && "item" in message && message.item?.type === "function_call") {
     await handleFunctionCall(state, message.item as RealtimeFunctionCallItem);
+    return;
   }
+
+  if (message.type === "conversation.item.input_audio_transcription.completed" && message.transcript) {
+    recordTranscriptTurn(state, "caller", message.transcript);
+    return;
+  }
+
+  if (
+    (message.type === "response.output_audio_transcript.done" || message.type === "response.audio_transcript.done") &&
+    message.transcript
+  ) {
+    recordTranscriptTurn(state, "assistant", message.transcript);
+  }
+}
+
+// TODO(language-detection): matchesCaller was removed — Devanagari-only
+// checks flagged romanized Hindi replies as mismatches; see project memory
+// "language-detection-todo" before re-adding it.
+function recordTranscriptTurn(state: BridgeState, speaker: TranscriptTurn["speaker"], text: string): void {
+  if (speaker === "caller") {
+    const language = detectSpokenLanguage(text, config.clinic.languages);
+    state.lastCallerLanguage = language;
+    state.transcript.push({ speaker, text, language, at: new Date().toISOString() });
+    return;
+  }
+
+  const expectedLanguage = state.lastCallerLanguage ?? config.clinic.languages[0] ?? "en";
+  const language = hasDevanagariScript(text) ? "hi" : expectedLanguage;
+
+  state.transcript.push({ speaker, text, language, at: new Date().toISOString() });
+}
+
+function flushCallTranscriptLog(state: BridgeState): void {
+  if (state.transcript.length === 0) {
+    return;
+  }
+
+  appendCallTranscriptLog(state.callSid, state.streamSid, state.transcript).catch((error) => {
+    console.error("Failed to write call transcript log:", error);
+  });
 }
 
 async function handleFunctionCall(state: BridgeState, item: RealtimeFunctionCallItem): Promise<void> {

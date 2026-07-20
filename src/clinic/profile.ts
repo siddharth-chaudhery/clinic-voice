@@ -17,9 +17,14 @@ export interface ClinicProfile {
     endHour: number;
   };
   slotMinutes: number;
+  /** ISO-639-1 codes, primary language first. Primary is used as the ASR language hint. */
+  languages: string[];
 }
 
-type MarketDefaults = Pick<ClinicProfile, "market" | "schedulingProvider" | "emrEnabled" | "complianceProfile" | "timezone">;
+type MarketDefaults = Pick<
+  ClinicProfile,
+  "market" | "schedulingProvider" | "emrEnabled" | "complianceProfile" | "timezone" | "languages"
+>;
 
 const MARKET_DEFAULTS: Record<Market, MarketDefaults> = {
   DE: {
@@ -28,6 +33,7 @@ const MARKET_DEFAULTS: Record<Market, MarketDefaults> = {
     emrEnabled: false,
     complianceProfile: "gdpr-de",
     timezone: "Europe/Berlin",
+    languages: ["de"],
   },
   IN: {
     market: "IN",
@@ -35,6 +41,7 @@ const MARKET_DEFAULTS: Record<Market, MarketDefaults> = {
     emrEnabled: true,
     complianceProfile: "dpdp-in",
     timezone: "Asia/Kolkata",
+    languages: ["hi", "en"],
   },
 };
 
@@ -58,5 +65,8 @@ export function loadClinicProfile(env: NodeJS.ProcessEnv = process.env): ClinicP
       endHour: Number(env.CLINIC_WORKING_HOURS_END || 17),
     },
     slotMinutes: Number(env.APPOINTMENT_SLOT_MINUTES || 30),
+    languages: env.CLINIC_LANGUAGES
+      ? env.CLINIC_LANGUAGES.split(",").map((code) => code.trim()).filter(Boolean)
+      : defaults.languages,
   };
 }
